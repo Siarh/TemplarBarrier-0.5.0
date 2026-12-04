@@ -10,6 +10,9 @@ local resetBusy = false
 local testWindowOpen = false
 local talentChangedDuringTest = false
 local talentEventSnapshot = nil
+local talentBefore = nil
+local barriersBefore = nil
+local apiResults = nil
 
 local function chat(message)
     message = tostring(message or "")
@@ -147,15 +150,37 @@ local function onTalentsChanged()
 end
 
 -- Test build: run the legacy talent sequence once after the next barrier change.
--- The test reports whether talent state/event and barrier values actually changed.
+-- Wait for a delayed talent event and delayed server state update before reporting.
+local function finishTalentProbe()
+    testWindowOpen = false
+
+    local talentAfter = readTalentState()
+    local barriersAfter = readBarrierState()
+
+    local eventSummary = "not received within delayed test window"
+    if talentChangedDuringTest then
+        eventSummary = "received; " .. describeTalent(talentEventSnapshot)
+    end
+
+    chat("TB TEST API: " .. table.concat(apiResults, ", "))
+    chat("TB TEST TALENT: before{" .. describeTalent(talentBefore)
+        .. "} | EVENT_TALENTS_CHANGED{" .. eventSummary
+        .. "} | after{" .. describeTalent(talentAfter) .. "}")
+    chat("TB TEST BARRIERS: before{" .. barriersBefore
+        .. "} | after{" .. barriersAfter .. "}")
+    chat("TB TEST COMPLETE: delayed readback finished; B is OFF")
+
+    resetBusy = false
+end
+
 local function onBarriersChanged()
     if not enabled or resetBusy then return end
     resetBusy = true
     enabled = false
     updateButtonLabel()
 
-    local talentBefore = readTalentState()
-    local barriersBefore = readBarrierState()
+    talentBefore = readTalentState()
+    barriersBefore = readBarrierState()
 
     if talentBefore.error or talentBefore.missing or talentBefore.currentRank == nil then
         chat("TB TEST ABORTED: cannot read talent " .. TB_LAYER .. "/" .. TB_LINE
@@ -183,7 +208,7 @@ local function onBarriersChanged()
     talentEventSnapshot = nil
     testWindowOpen = true
 
-    local apiResults = {}
+    apiResults = {}
     if talentBefore.currentRank > 0 then
         apiResults[#apiResults + 1] = callApiStatus(
             "Store#1", avatar.StoreBaseTalent, TB_LAYER, TB_LINE)
@@ -204,25 +229,22 @@ local function onBarriersChanged()
             "Clear", avatar.ClearStoredTalents)
     end
 
-    testWindowOpen = false
-
-    local talentAfter = readTalentState()
-    local barriersAfter = readBarrierState()
-
-    local eventSummary = "not received"
-    if talentChangedDuringTest then
-        eventSummary = "received; " .. describeTalent(talentEventSnapshot)
+    -- The event may arrive after ApplyStoredTalents returns. Keep the probe
+    -- open during the delayed readback instead of closing it synchronously.
+    if type(common.DelayedCall) == "function" then
+        local delayedOK, delayedError = pcall(common.DelayedCall, 1000, finishTalentProbe)
+        if delayedOK then
+            chat("TB TEST: waiting 1 second for delayed talent/barrier updates")
+        else
+            testWindowOpen = false
+            chat("TB TEST DELAY ERROR: " .. tostring(delayedError))
+            finishTalentProbe()
+        end
+    else
+        testWindowOpen = false
+        chat("TB TEST WARNING: common.DelayedCall unavailable; delayed events cannot be checked")
+        finishTalentProbe()
     end
-
-    chat("TB TEST API: " .. table.concat(apiResults, ", "))
-    chat("TB TEST TALENT: before{" .. describeTalent(talentBefore)
-        .. "} | EVENT_TALENTS_CHANGED{" .. eventSummary
-        .. "} | after{" .. describeTalent(talentAfter) .. "}")
-    chat("TB TEST BARRIERS: before{" .. barriersBefore
-        .. "} | after{" .. barriersAfter .. "}")
-    chat("TB TEST COMPLETE: one-shot test finished; B is OFF")
-
-    resetBusy = false
 end
 
 local function onAvatarCreated()
