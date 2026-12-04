@@ -14,6 +14,7 @@ local talentBefore = nil
 local barriersBefore = nil
 local apiResults = nil
 local testWaitTicks = 0
+local secondTimerRegistered = false
 
 local function chat(message)
     message = tostring(message or "")
@@ -214,6 +215,14 @@ local function onBarriersChanged()
         return
     end
 
+    if not secondTimerRegistered then
+        chat("TB TEST ABORTED: EVENT_SECOND_TIMER is unavailable; talent calls were NOT executed")
+        chat("TB TEST TALENT: current{" .. describeTalent(talentBefore) .. "}")
+        chat("TB TEST BARRIERS: current{" .. barriersBefore .. "}")
+        resetBusy = false
+        return
+    end
+
     talentChangedDuringTest = false
     talentEventSnapshot = nil
     testWindowOpen = true
@@ -284,6 +293,7 @@ local function init()
 
     local secondTimerOK, secondTimerError = pcall(common.RegisterEventHandler,
         onSecondTimer, "EVENT_SECOND_TIMER")
+    secondTimerRegistered = secondTimerOK
     if not secondTimerOK then
         chat("TB TEST INIT: cannot register EVENT_SECOND_TIMER: " .. tostring(secondTimerError))
     end
