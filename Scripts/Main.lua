@@ -13,6 +13,7 @@ local talentEventSnapshot = nil
 local talentBefore = nil
 local barriersBefore = nil
 local apiResults = nil
+local testWaitTicks = 0
 
 local function chat(message)
     message = tostring(message or "")
@@ -173,6 +174,15 @@ local function finishTalentProbe()
     resetBusy = false
 end
 
+local function onSecondTimer()
+    if not testWindowOpen or testWaitTicks <= 0 then return end
+
+    testWaitTicks = testWaitTicks - 1
+    if testWaitTicks <= 0 then
+        finishTalentProbe()
+    end
+end
+
 local function onBarriersChanged()
     if not enabled or resetBusy then return end
     resetBusy = true
@@ -229,22 +239,11 @@ local function onBarriersChanged()
             "Clear", avatar.ClearStoredTalents)
     end
 
-    -- The event may arrive after ApplyStoredTalents returns. Keep the probe
-    -- open during the delayed readback instead of closing it synchronously.
-    if type(common.DelayedCall) == "function" then
-        local delayedOK, delayedError = pcall(common.DelayedCall, 1000, finishTalentProbe)
-        if delayedOK then
-            chat("TB TEST: waiting 1 second for delayed talent/barrier updates")
-        else
-            testWindowOpen = false
-            chat("TB TEST DELAY ERROR: " .. tostring(delayedError))
-            finishTalentProbe()
-        end
-    else
-        testWindowOpen = false
-        chat("TB TEST WARNING: common.DelayedCall unavailable; delayed events cannot be checked")
-        finishTalentProbe()
-    end
+    -- EVENT_SECOND_TIMER is available on older clients where common.DelayedCall
+    -- is not exposed. Wait for two one-second ticks before reading state again.
+    testWaitTicks = 2
+    chat("TB TEST: waiting for 2 EVENT_SECOND_TIMER ticks")
+
 end
 
 local function onAvatarCreated()
@@ -281,6 +280,12 @@ local function init()
         onTalentsChanged, "EVENT_TALENTS_CHANGED")
     if not talentEventOK then
         chat("TB TEST INIT: cannot register EVENT_TALENTS_CHANGED: " .. tostring(talentEventError))
+    end
+
+    local secondTimerOK, secondTimerError = pcall(common.RegisterEventHandler,
+        onSecondTimer, "EVENT_SECOND_TIMER")
+    if not secondTimerOK then
+        chat("TB TEST INIT: cannot register EVENT_SECOND_TIMER: " .. tostring(secondTimerError))
     end
 
     pcall(common.RegisterEventHandler, onAvatarCreated, "EVENT_AVATAR_CREATED")
