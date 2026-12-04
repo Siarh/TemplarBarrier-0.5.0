@@ -173,6 +173,20 @@ local function onBarriersChanged()
         return
     end
 
+    -- Do not apply the stored talent if it could legally gain another rank.
+    -- That could spend a talent point and alter the player's build.
+    if talentBefore.isLearned ~= true
+        or talentBefore.nextRank ~= nil
+        or talentBefore.canUpdate ~= false
+        or talentBefore.canUpdateApi ~= "false" then
+        chat("TB TEST SAFE SKIP: talent may still be upgradeable; ApplyStoredTalents was NOT called")
+        chat("TB TEST TALENT: current{" .. describeTalent(talentBefore) .. "}")
+        chat("TB TEST BARRIERS: current{" .. barriersBefore .. "}")
+        chat("TB TEST COMPLETE: B is OFF; no talent changes were attempted")
+        resetBusy = false
+        return
+    end
+
     talentChangedDuringTest = false
     talentEventSnapshot = nil
     testWindowOpen = true
