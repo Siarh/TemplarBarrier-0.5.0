@@ -8,6 +8,9 @@ local button = nil
 local shardBlocked = false
 local resetBusy = false
 local errorNoticeSent = false
+local testWindowOpen = false
+local talentChangedDuringTest = false
+local talentEventSnapshot = nil
 
 local function chat(message)
     message = tostring(message or "")
@@ -57,14 +60,14 @@ local function onButtonToggle()
     if DnD and DnD.IsDragging and DnD.IsDragging() then return end
 
     if shardBlocked then
-        chat("ERROR: reset is disabled on this shard by the original Enterprise guard")
+        chat("TB TEST: disabled on this shard by the original Enterprise guard")
         return
     end
 
     enabled = not enabled
     errorNoticeSent = false
     updateButtonLabel()
-    chat(enabled and "BARRIER RESET: ON" or "BARRIER RESET: OFF")
+    chat(enabled and "TALENT TEST ARMED: ON (next barrier change runs one test)" or "TALENT TEST: OFF")
 end
 
 local function reportErrorOnce(text)
@@ -73,54 +76,145 @@ local function reportErrorOnce(text)
     chat("RESET ERROR: " .. tostring(text))
 end
 
-local function callResetApi(stepName, fn, ...)
+local function callApiStatus(stepName, fn, ...)
     if type(fn) ~= "function" then
-        reportErrorOnce(stepName .. " is unavailable")
-        return false
+        return stepName .. "=MISSING"
     end
+
     local ok, result = pcall(fn, ...)
     if not ok then
-        reportErrorOnce(stepName .. " failed: " .. tostring(result))
-        return false
+        return stepName .. "=ERROR(" .. tostring(result) .. ")"
     end
-    return true
+    return stepName .. "=OK"
 end
 
--- The exact sequence from Siarh/Enterprise GoodScript.lua is intentionally kept.
+local function readTalentState()
+    local ok, info = pcall(avatar.GetBaseTalentInfo, TB_LAYER, TB_LINE)
+    if not ok then
+        return { error = tostring(info) }
+    end
+    if type(info) ~= "table" then
+        return { missing = true }
+    end
+
+    local canUpdateApi = "MISSING"
+    if type(avatar.CanUpdateBaseTalent) == "function" then
+        local canOK, canValue = pcall(avatar.CanUpdateBaseTalent, TB_LAYER, TB_LINE)
+        if canOK then
+            canUpdateApi = tostring(canValue)
+        else
+            canUpdateApi = "ERROR(" .. tostring(canValue) .. ")"
+        end
+    end
+
+    return {
+        currentRank = info.currentRank,
+        nextRank = info.nextRank,
+        isLearned = info.isLearned,
+        canUpdate = info.canUpdate,
+        isEmpty = info.isEmpty,
+        canUpdateApi = canUpdateApi
+    }
+end
+
+local function describeTalent(state)
+    if state.error then return "error=" .. state.error end
+    if state.missing then return "talent=nil" end
+
+    return "rank=" .. tostring(state.currentRank)
+        .. " next=" .. tostring(state.nextRank)
+        .. " learned=" .. tostring(state.isLearned)
+        .. " canUpdate(field)=" .. tostring(state.canUpdate)
+        .. " canUpdate(API)=" .. tostring(state.canUpdateApi)
+        .. " empty=" .. tostring(state.isEmpty)
+end
+
+local function readBarrierState()
+    local ok, barriers = pcall(avatar.GetBarriersInfo)
+    if not ok then return "ERROR(" .. tostring(barriers) .. ")" end
+    if type(barriers) ~= "table" then return "unavailable" end
+
+    local entries = {}
+    for index, barrier in pairs(barriers) do
+        if type(barrier) == "table" then
+            entries[#entries + 1] = tostring(index) .. ":"
+                .. tostring(barrier.damage) .. "/"
+                .. tostring(barrier.remainingTimeMs)
+        end
+    end
+    table.sort(entries)
+
+    if #entries == 0 then return "none" end
+    return table.concat(entries, ",")
+end
+
+local function onTalentsChanged()
+    if not testWindowOpen then return end
+    talentChangedDuringTest = true
+    talentEventSnapshot = readTalentState()
+end
+
+-- Test build: run the legacy talent sequence once after the next barrier change.
+-- The test reports whether talent state/event and barrier values actually changed.
 local function onBarriersChanged()
     if not enabled or resetBusy then return end
     resetBusy = true
+    enabled = false
+    updateButtonLabel()
 
-    local infoOK, talentInfo = pcall(avatar.GetBaseTalentInfo, TB_LAYER, TB_LINE)
-    if not infoOK then
-        reportErrorOnce("GetBaseTalentInfo failed: " .. tostring(talentInfo))
-        resetBusy = false
-        return
-    end
-    if not talentInfo then
-        reportErrorOnce("GetBaseTalentInfo returned no talent info")
-        resetBusy = false
-        return
-    end
+    local talentBefore = readTalentState()
+    local barriersBefore = readBarrierState()
 
-    local rankOK, currentRank = pcall(function() return talentInfo.currentRank end)
-    if not rankOK or currentRank == nil then
-        reportErrorOnce("talent currentRank is unavailable")
+    if talentBefore.error or talentBefore.missing or talentBefore.currentRank == nil then
+        chat("TB TEST ABORTED: cannot read talent " .. TB_LAYER .. "/" .. TB_LINE
+            .. " (" .. describeTalent(talentBefore) .. ")")
+        chat("TB TEST BARRIERS: before=" .. barriersBefore)
         resetBusy = false
         return
     end
 
-    if currentRank > 0 then
-        callResetApi("StoreBaseTalent #1", avatar.StoreBaseTalent, TB_LAYER, TB_LINE)
-        and callResetApi("ClearStoredTalents", avatar.ClearStoredTalents)
-            and callResetApi("StoreBaseTalent #2", avatar.StoreBaseTalent, TB_LAYER, TB_LINE)
-            and callResetApi("ApplyStoredTalents", avatar.ApplyStoredTalents)
+    talentChangedDuringTest = false
+    talentEventSnapshot = nil
+    testWindowOpen = true
+
+    local apiResults = {}
+    if talentBefore.currentRank > 0 then
+        apiResults[#apiResults + 1] = callApiStatus(
+            "Store#1", avatar.StoreBaseTalent, TB_LAYER, TB_LINE)
+        apiResults[#apiResults + 1] = callApiStatus(
+            "Clear", avatar.ClearStoredTalents)
+        apiResults[#apiResults + 1] = callApiStatus(
+            "Store#2", avatar.StoreBaseTalent, TB_LAYER, TB_LINE)
+        apiResults[#apiResults + 1] = callApiStatus(
+            "Apply", avatar.ApplyStoredTalents)
     else
-        callResetApi("StoreBaseTalent #1", avatar.StoreBaseTalent, TB_LAYER, TB_LINE)
-            and callResetApi("ApplyStoredTalents", avatar.ApplyStoredTalents)
-            and callResetApi("StoreBaseTalent #2", avatar.StoreBaseTalent, TB_LAYER, TB_LINE)
-            and callResetApi("ClearStoredTalents", avatar.ClearStoredTalents)
+        apiResults[#apiResults + 1] = callApiStatus(
+            "Store#1", avatar.StoreBaseTalent, TB_LAYER, TB_LINE)
+        apiResults[#apiResults + 1] = callApiStatus(
+            "Apply", avatar.ApplyStoredTalents)
+        apiResults[#apiResults + 1] = callApiStatus(
+            "Store#2", avatar.StoreBaseTalent, TB_LAYER, TB_LINE)
+        apiResults[#apiResults + 1] = callApiStatus(
+            "Clear", avatar.ClearStoredTalents)
     end
+
+    testWindowOpen = false
+
+    local talentAfter = readTalentState()
+    local barriersAfter = readBarrierState()
+
+    local eventSummary = "not received"
+    if talentChangedDuringTest then
+        eventSummary = "received; " .. describeTalent(talentEventSnapshot)
+    end
+
+    chat("TB TEST API: " .. table.concat(apiResults, ", "))
+    chat("TB TEST TALENT: before{" .. describeTalent(talentBefore)
+        .. "} | EVENT_TALENTS_CHANGED{" .. eventSummary
+        .. "} | after{" .. describeTalent(talentAfter) .. "}")
+    chat("TB TEST BARRIERS: before{" .. barriersBefore
+        .. "} | after{" .. barriersAfter .. "}")
+    chat("TB TEST COMPLETE: one-shot test finished; B is OFF")
 
     resetBusy = false
 end
@@ -155,6 +249,12 @@ local function init()
         chat("INIT ERROR: cannot register barrier event: " .. tostring(eventError))
     end
 
+    local talentEventOK, talentEventError = pcall(common.RegisterEventHandler,
+        onTalentsChanged, "EVENT_TALENTS_CHANGED")
+    if not talentEventOK then
+        chat("TB TEST INIT: cannot register EVENT_TALENTS_CHANGED: " .. tostring(talentEventError))
+    end
+
     pcall(common.RegisterEventHandler, onAvatarCreated, "EVENT_AVATAR_CREATED")
 
     local buttonOK, buttonError = pcall(function()
@@ -170,7 +270,7 @@ local function init()
     if not buttonOK then
         chat("INIT ERROR: button setup failed: " .. tostring(buttonError))
     else
-        chat("LOADED: movable B button ready; starts OFF")
+        chat("TB TEST BUILD LOADED: movable B button ready; starts OFF")
     end
 
     local avatarOK, avatarExists = pcall(avatar.IsExist)
