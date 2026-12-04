@@ -6,7 +6,6 @@ local TB_LINE = 2
 local enabled = false
 local button = nil
 local shardBlocked = false
-local eventNoticeSent = false
 local resetBusy = false
 local errorNoticeSent = false
 
@@ -63,7 +62,6 @@ local function onButtonToggle()
     end
 
     enabled = not enabled
-    eventNoticeSent = false
     errorNoticeSent = false
     updateButtonLabel()
     chat(enabled and "BARRIER RESET: ON" or "BARRIER RESET: OFF")
@@ -112,14 +110,13 @@ local function onBarriersChanged()
         return
     end
 
-    local ok
     if currentRank > 0 then
-        ok = callResetApi("StoreBaseTalent #1", avatar.StoreBaseTalent, TB_LAYER, TB_LINE)
-            and callResetApi("ClearStoredTalents", avatar.ClearStoredTalents)
+        callResetApi("StoreBaseTalent #1", avatar.StoreBaseTalent, TB_LAYER, TB_LINE)
+        and callResetApi("ClearStoredTalents", avatar.ClearStoredTalents)
             and callResetApi("StoreBaseTalent #2", avatar.StoreBaseTalent, TB_LAYER, TB_LINE)
             and callResetApi("ApplyStoredTalents", avatar.ApplyStoredTalents)
     else
-        ok = callResetApi("StoreBaseTalent #1", avatar.StoreBaseTalent, TB_LAYER, TB_LINE)
+        callResetApi("StoreBaseTalent #1", avatar.StoreBaseTalent, TB_LAYER, TB_LINE)
             and callResetApi("ApplyStoredTalents", avatar.ApplyStoredTalents)
             and callResetApi("StoreBaseTalent #2", avatar.StoreBaseTalent, TB_LAYER, TB_LINE)
             and callResetApi("ClearStoredTalents", avatar.ClearStoredTalents)
