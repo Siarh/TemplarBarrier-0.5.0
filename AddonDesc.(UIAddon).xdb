@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<UIAddon>
+  <Name>TemplarBarrier</Name>
+  <AutoStart>true</AutoStart>
+  <MainFormId>Main</MainFormId>
+  <Forms>
+    <Item>
+      <Id>Main</Id>
+      <Form href="GUI/MainForm.(WidgetForm).xdb#xpointer(/WidgetForm)" />
+    </Item>
+  </Forms>
+  <ScriptFileRefs>
+    <Item href="/Mods/SampleCommon/SampleAddonBase.lua" />
+    <Item href="Scripts/LibDnD.lua" />
+    <Item href="Scripts/Main.lua" />
+  </ScriptFileRefs>
+  <author>TemplarBarrier</author>
+  <revision>0.5.0</revision>
+</UIAddon>

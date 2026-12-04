@@ -1,0 +1,1 @@
+﻿<button><r name="button_label"/></button>
