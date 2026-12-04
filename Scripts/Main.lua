@@ -1,5 +1,5 @@
--- TemplarBarrier 0.5.0
--- Minimal draggable toggle button + Enterprise barrier-reset sequence.
+-- TemplarBarrier 0.5.0 TEST BUILD
+-- One-shot probe of talent rebuild behavior and barrier state.
 
 local TB_LAYER = 0
 local TB_LINE = 2
@@ -7,7 +7,6 @@ local enabled = false
 local button = nil
 local shardBlocked = false
 local resetBusy = false
-local errorNoticeSent = false
 local testWindowOpen = false
 local talentChangedDuringTest = false
 local talentEventSnapshot = nil
@@ -65,15 +64,8 @@ local function onButtonToggle()
     end
 
     enabled = not enabled
-    errorNoticeSent = false
     updateButtonLabel()
     chat(enabled and "TALENT TEST ARMED: ON (next barrier change runs one test)" or "TALENT TEST: OFF")
-end
-
-local function reportErrorOnce(text)
-    if errorNoticeSent then return end
-    errorNoticeSent = true
-    chat("RESET ERROR: " .. tostring(text))
 end
 
 local function callApiStatus(stepName, fn, ...)
