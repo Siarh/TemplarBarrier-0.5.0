@@ -9,7 +9,6 @@ local shardBlocked = false
 local eventNoticeSent = false
 local resetBusy = false
 local errorNoticeSent = false
-local eventCount = 0
 
 local function chat(message)
     message = tostring(message or "")
@@ -66,7 +65,6 @@ local function onButtonToggle()
     enabled = not enabled
     eventNoticeSent = false
     errorNoticeSent = false
-    eventCount = 0
     updateButtonLabel()
     chat(enabled and "BARRIER RESET: ON" or "BARRIER RESET: OFF")
 end
@@ -77,41 +75,12 @@ local function reportErrorOnce(text)
     chat("RESET ERROR: " .. tostring(text))
 end
 
-local function barrierSnapshot(label)
-    local ok, barriers = pcall(avatar.GetBarriersInfo)
-    if not ok then
-        chat("DIAG: " .. label .. " GetBarriersInfo failed: " .. tostring(barriers))
-        return nil
-    end
-    if type(barriers) ~= "table" then
-        chat("DIAG: " .. label .. " barriers=" .. tostring(barriers) .. " (not a table)")
-        return nil
-    end
-
-    local count = 0
-    for index, barrier in pairs(barriers) do
-        count = count + 1
-        if type(barrier) == "table" then
-            chat("DIAG: " .. label .. " barrier[" .. tostring(index) .. "] damage="
-                .. tostring(barrier.damage) .. " remainingTimeMs=" .. tostring(barrier.remainingTimeMs))
-        else
-            chat("DIAG: " .. label .. " barrier[" .. tostring(index) .. "]=" .. tostring(barrier))
-        end
-    end
-    if count == 0 then
-        chat("DIAG: " .. label .. " no barriers returned")
-    end
-    return count
-end
-
 local function callResetApi(stepName, fn, ...)
     if type(fn) ~= "function" then
-        chat("DIAG: " .. stepName .. " unavailable")
         reportErrorOnce(stepName .. " is unavailable")
         return false
     end
     local ok, result = pcall(fn, ...)
-    chat("DIAG: " .. stepName .. " pcall=" .. tostring(ok) .. " return=" .. tostring(result))
     if not ok then
         reportErrorOnce(stepName .. " failed: " .. tostring(result))
         return false
@@ -123,12 +92,6 @@ end
 local function onBarriersChanged()
     if not enabled or resetBusy then return end
     resetBusy = true
-    eventCount = eventCount + 1
-
-    if not eventNoticeSent then
-        eventNoticeSent = true
-        chat("DIAG: EVENT_AVATAR_BARRIERS_CHANGED received")
-    end
 
     local infoOK, talentInfo = pcall(avatar.GetBaseTalentInfo, TB_LAYER, TB_LINE)
     if not infoOK then
@@ -149,13 +112,6 @@ local function onBarriersChanged()
         return
     end
 
-    if eventCount == 1 then
-        chat("DIAG: talent 0/2 currentRank=" .. tostring(currentRank))
-    end
-
-    chat("DIAG: barrier snapshot BEFORE reset")
-    barrierSnapshot("BEFORE")
-
     local ok
     if currentRank > 0 then
         ok = callResetApi("StoreBaseTalent #1", avatar.StoreBaseTalent, TB_LAYER, TB_LINE)
@@ -169,13 +125,6 @@ local function onBarriersChanged()
             and callResetApi("ClearStoredTalents", avatar.ClearStoredTalents)
     end
 
-    if ok then
-        chat("DIAG: barrier snapshot AFTER reset (immediate)")
-        barrierSnapshot("AFTER")
-        if eventCount == 1 then
-            chat("DIAG: reset API calls returned without Lua errors; barrier values above are the actual check")
-        end
-    end
     resetBusy = false
 end
 
